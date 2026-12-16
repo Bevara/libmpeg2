@@ -1,5 +1,5 @@
 # libmpeg2
-This filter decodes mpeg1 and mpeg2 videos using libmpeg2.
+This filter decodes MPEG-1/2 video, from a raw elementary stream or a demultiplexer, using libmpeg2.
 
 ## Requirements
 
