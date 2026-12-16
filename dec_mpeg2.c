@@ -182,6 +182,16 @@ static void mpeg2vdec_new_sequence(GF_Mpeg2DecCtx *ctx)
 		}
 		gf_filter_pid_set_property(ctx->opid, GF_PROP_PID_SAR, &PROP_FRAC_INT(seq->pixel_width / a, seq->pixel_height / a));
 	}
+	/* Only what the stream says. Many say nothing, HD ones included, and the
+	 * matrix is then for the encoder to choose from the picture size. Same
+	 * numbering as the property's, 0 being forbidden. */
+	if (seq->flags & SEQ_FLAG_COLOUR_DESCRIPTION)
+	{
+		gf_filter_pid_set_property(ctx->opid, GF_PROP_PID_COLR_PRIMARIES, &PROP_UINT(seq->colour_primaries ? seq->colour_primaries : 2));
+		gf_filter_pid_set_property(ctx->opid, GF_PROP_PID_COLR_TRANSFER, &PROP_UINT(seq->transfer_characteristics ? seq->transfer_characteristics : 2));
+		gf_filter_pid_set_property(ctx->opid, GF_PROP_PID_COLR_MX, &PROP_UINT(seq->matrix_coefficients ? seq->matrix_coefficients : 2));
+		gf_filter_pid_set_property(ctx->opid, GF_PROP_PID_COLR_RANGE, &PROP_BOOL(GF_FALSE));
+	}
 	ctx->seq_ready = GF_TRUE;
 }
 
