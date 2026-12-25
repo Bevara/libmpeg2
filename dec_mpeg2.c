@@ -106,6 +106,32 @@ static u8 *mpeg2vdec_copy_plane(u8 *dst, const u8 *src, u32 stride, u32 width, u
 	return dst;
 }
 
+/* The colours of a 4:2:2 or 4:4:4 picture on half its lines and half its
+ * width: 4:2:0 is what the encoders take. The two fields of an interlaced
+ * picture are of different instants, and are not mixed. */
+static u8 *mpeg2vdec_reduce_plane(u8 *dst, const u8 *src, const mpeg2_sequence_t *seq, u32 width, u32 height, Bool fields)
+{
+	u32 x, y, nx = (seq->chroma_width < seq->width) ? 1 : 2;
+	for (y = 0; y < height; y++)
+	{
+		/* the lines 0 and 1 of the result come from 0, 2 and 1, 3 */
+		u32 a = fields ? (y / 2 * 4 + (y & 1)) : 2 * y, b = a + (fields ? 2 : 1);
+		const u8 *p, *q;
+		if (a >= seq->chroma_height) a = seq->chroma_height - 1;
+		if (b >= seq->chroma_height) b = a;
+		p = src + (size_t)a * seq->chroma_width;
+		q = src + (size_t)b * seq->chroma_width;
+		if (nx == 1)
+			for (x = 0; x < width; x++)
+				dst[x] = (u8)((p[x] + q[x] + 1) >> 1);
+		else
+			for (x = 0; x < width; x++)
+				dst[x] = (u8)((p[2 * x] + p[2 * x + 1] + q[2 * x] + q[2 * x + 1] + 2) >> 2);
+		dst += width;
+	}
+	return dst;
+}
+
 static void mpeg2vdec_send_frame(GF_Mpeg2DecCtx *ctx)
 {
 	GF_FilterPacket *dst_pck;
@@ -140,8 +166,17 @@ static void mpeg2vdec_send_frame(GF_Mpeg2DecCtx *ctx)
 	/* libmpeg2's planes cover whole macroblocks, the picture may be smaller:
 	 * 1080 lines are decoded as 1088 */
 	output = mpeg2vdec_copy_plane(output, fbuf->buf[0], seq->width, ctx->width, ctx->height);
-	output = mpeg2vdec_copy_plane(output, fbuf->buf[1], seq->chroma_width, ctx->chroma_width, ctx->chroma_height);
-	mpeg2vdec_copy_plane(output, fbuf->buf[2], seq->chroma_width, ctx->chroma_width, ctx->chroma_height);
+	if (seq->chroma_height == seq->height)
+	{
+		Bool fields = (pic && !(pic->flags & PIC_FLAG_PROGRESSIVE_FRAME)) ? GF_TRUE : GF_FALSE;
+		output = mpeg2vdec_reduce_plane(output, fbuf->buf[1], seq, ctx->chroma_width, ctx->chroma_height, fields);
+		mpeg2vdec_reduce_plane(output, fbuf->buf[2], seq, ctx->chroma_width, ctx->chroma_height, fields);
+	}
+	else
+	{
+		output = mpeg2vdec_copy_plane(output, fbuf->buf[1], seq->chroma_width, ctx->chroma_width, ctx->chroma_height);
+		mpeg2vdec_copy_plane(output, fbuf->buf[2], seq->chroma_width, ctx->chroma_width, ctx->chroma_height);
+	}
 
 	gf_filter_pck_set_cts(dst_pck, ctx->next_cts);
 	gf_filter_pck_set_duration(dst_pck, duration);
@@ -154,22 +189,18 @@ static void mpeg2vdec_send_frame(GF_Mpeg2DecCtx *ctx)
 static void mpeg2vdec_new_sequence(GF_Mpeg2DecCtx *ctx)
 {
 	const mpeg2_sequence_t *seq = ctx->info->sequence;
-	u32 sub_w = (seq->chroma_width < seq->width) ? 2 : 1;
-	u32 sub_h = (seq->chroma_height < seq->height) ? 2 : 1;
-	u32 pixfmt = GF_PIXEL_YUV;
 
 	ctx->width = seq->picture_width;
 	ctx->height = seq->picture_height;
-	ctx->chroma_width = (ctx->width + sub_w - 1) / sub_w;
-	ctx->chroma_height = (ctx->height + sub_h - 1) / sub_h;
+	/* always 4:2:0 at the output, see mpeg2vdec_reduce_plane */
+	ctx->chroma_width = (ctx->width + 1) / 2;
+	ctx->chroma_height = (ctx->height + 1) / 2;
 	ctx->frame_period = seq->frame_period;
-	if (sub_h == 1)
-		pixfmt = (sub_w == 1) ? GF_PIXEL_YUV444 : GF_PIXEL_YUV422;
 
 	gf_filter_pid_set_property(ctx->opid, GF_PROP_PID_WIDTH, &PROP_UINT(ctx->width));
 	gf_filter_pid_set_property(ctx->opid, GF_PROP_PID_HEIGHT, &PROP_UINT(ctx->height));
 	gf_filter_pid_set_property(ctx->opid, GF_PROP_PID_STRIDE, &PROP_UINT(ctx->width));
-	gf_filter_pid_set_property(ctx->opid, GF_PROP_PID_PIXFMT, &PROP_UINT(pixfmt));
+	gf_filter_pid_set_property(ctx->opid, GF_PROP_PID_PIXFMT, &PROP_UINT(GF_PIXEL_YUV));
 	/* DVD and broadcast pictures rarely have square pixels */
 	if (seq->pixel_width && seq->pixel_height)
 	{

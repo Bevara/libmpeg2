@@ -1,6 +1,6 @@
 {
     "name": "libmpeg2",
-    "version": "1.0.11",
+    "version": "1.0.12",
     "description": "MPEG-1/2 video decoder",
     "filters": [
         "mpeg2vdec",

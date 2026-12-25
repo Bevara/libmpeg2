@@ -1,6 +1,10 @@
 # libmpeg2
 This filter decodes MPEG-1/2 video, from a raw elementary stream or a demultiplexer, using libmpeg2.
 
+The pictures leave as YUV 4:2:0, the format that the encoders take: those stored in
+4:2:2, as in television production, have their differences of colour reduced,
+each field apart when the picture is interlaced.
+
 ## Requirements
 
 [CMake](https://cmake.org/) is used as a build system. To install it, follow
